@@ -10,9 +10,15 @@ name: auto-merge
 #   - Branches → Branch protection for `main` requires the rust (fmt/clippy/test)
 #     checks. Without that, auto-merge would merge instantly with no gating,
 #     which is not the intent.
+#
+# Trigger is `pull_request`, not `pull_request_target`: GitHub restricts
+# `pull_request_target` on public repositories by default (startup_failure
+# since 2026-12-03, Refs #124). Dependabot PRs still get the write token from
+# the `permissions` block below (same shape as GitHub's documented Dependabot
+# auto-merge example); PRs from forks only get a read token and are skipped.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, ready_for_review, reopened, synchronize]
 
 permissions:
@@ -21,7 +27,9 @@ permissions:
 
 jobs:
   enable-auto-merge:
-    if: github.event.pull_request.draft == false
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Enable auto-merge (squash)

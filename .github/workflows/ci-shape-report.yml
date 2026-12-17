@@ -19,5 +19,8 @@ permissions:
 
 jobs:
   report:
+    # Dependabot の run には Actions の secret (CI_SHAPE_SECRET) が渡らない。
+    # workflow の形は main への push で報告されるので飛ばす (Refs #124)。
+    if: github.actor != 'dependabot[bot]'
     uses: ippoan/ci-workflows/.github/workflows/ci-shape-report.yml@main
     secrets: inherit
