@@ -1758,6 +1758,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tools_call_notify_agent_maps_low_and_normal_priority() {
+        for (raw, want) in [("low", Priority::Low), ("normal", Priority::Normal)] {
+            let broker = StubBroker::with_agents(vec![]);
+            let srv = RelayServer::new(broker.clone());
+            let req = format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"notify_agent","arguments":{{"to":"alice","message":"hi","priority":"{raw}"}}}}}}"#
+            );
+            let resp = dispatch(&srv, &req).await.unwrap();
+            assert_eq!(resp["result"]["isError"], serde_json::Value::Bool(false));
+            let sent = broker.sent.lock().unwrap();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0].priority, want);
+        }
+    }
+
+    #[test]
+    fn parse_task_status_accepts_every_schema_value() {
+        assert_eq!(parse_task_status("pending"), Some(TaskStatus::Pending));
+        assert_eq!(
+            parse_task_status("in_progress"),
+            Some(TaskStatus::InProgress)
+        );
+        assert_eq!(parse_task_status("done"), Some(TaskStatus::Done));
+        assert_eq!(parse_task_status("cancelled"), Some(TaskStatus::Cancelled));
+        assert_eq!(parse_task_status("reopen"), None);
+    }
+
+    #[tokio::test]
     async fn tools_call_get_inbox_returns_fetch_since_results_as_json_array() {
         let msgs = vec![
             NotifyMessage {

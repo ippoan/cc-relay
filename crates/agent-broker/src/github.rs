@@ -1285,9 +1285,13 @@ mod tests {
     #[tokio::test]
     async fn rate_limit_inline_sleep_within_cap_retries() {
         let server = MockServer::start().await;
-        // Reset ~ now + 1s, so wait_s = 1. The broker is configured
-        // (below) with inline cap = 5, so it should sleep 1s and retry.
-        let reset = unix_now_secs() + 1;
+        // Reset ~ now + 2s, so wait_s is 1..=2 by the time the broker sees
+        // the 403. The broker is configured (below) with inline cap = 5, so
+        // it should sleep inline and retry. `+ 1` was flaky under
+        // `cargo llvm-cov` on CI: crossing a second boundary before the
+        // response arrived made wait_s = 0 and took the "already passed"
+        // branch instead, leaving the inline-sleep lines uncovered.
+        let reset = unix_now_secs() + 2;
         Mock::given(method("GET"))
             .and(path("/repos/owner/repo/issues/42"))
             .respond_with(
@@ -1757,6 +1761,20 @@ mod tests {
         .unwrap();
         assert_eq!(snap.plan[0].status, TaskStatus::InProgress);
         assert_eq!(snap.plan[0].notes.as_deref(), Some("ongoing"));
+    }
+
+    #[test]
+    fn plan_op_claim_missing_task_is_not_found() {
+        let mut snap = Snapshot::default();
+        let err = apply_plan_op(
+            &mut snap,
+            &PlanOp::Claim {
+                task_id: "T-X".into(),
+                agent_id: "alice".into(),
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, BrokerError::NotFound(_)));
     }
 
     #[test]
