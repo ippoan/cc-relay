@@ -86,9 +86,12 @@ GitHub App `cc-relay-agent` の installation token を使う:
 
 ### auto-merge ワークフロー
 
-`.github/workflows/auto-merge.yml` が PR 作成時 (非 draft) に
-`gh pr merge --auto --squash` を叩く。実際の merge gate は `main` の
-ブランチ保護ルールが握る。リポジトリ側で:
+`.github/workflows/auto-merge.yml` は ippoan/ci-workflows の
+`auto-merge.yml` (reusable) を呼ぶ。PR 作成時 (非 draft) に、まず
+`Secret Scan (gitleaks)` が PR の commit 範囲を検査し (検出があれば merge
+しない。誤検知は `gitleaks:allow` か `.gitleaksignore`)、通れば兄弟 check の
+完了を待って GitHub App token で `gh pr merge --auto --squash` を叩く。
+実際の merge gate は `main` のブランチ保護ルールが握る。リポジトリ側で:
 
 - Settings → General → **Allow auto-merge** を ON
 - Settings → Branches → `main` の保護で `rust (fmt)` / `rust (clippy)` /
