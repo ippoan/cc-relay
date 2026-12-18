@@ -1,21 +1,24 @@
 name: auto-merge
 
-# Once a PR is open and not a draft, ask GitHub to merge it as soon as the
-# branch protection requirements on the target branch are satisfied. The
-# actual merge gate is the branch protection rule, not this workflow — this
-# workflow just flips the "auto-merge" flag on the PR via the gh CLI.
+# ippoan/ci-workflows の auto-merge.yml reusable workflow を呼ぶ。
+# reusable 側で次の 2 段を行う:
+#   1. `Secret Scan (gitleaks)` — PR で足された commit 範囲 (base..head) を
+#      gitleaks で検査する。検出があると下の Auto Merge は skip され merge
+#      されない (ippoan/ci-workflows#191)。誤検知は該当行に `gitleaks:allow`
+#      か、fingerprint を repo 直下の `.gitleaksignore` に足す。
+#   2. `Auto Merge` — 兄弟 check (ci 等) の完了を待ってから、GitHub App
+#      (CI_APP_ID/CI_APP_PRIVATE_KEY) の installation token で
+#      `gh pr merge --auto --squash` を叩く。
 #
-# Prerequisites (configured once, in the repo's Settings):
+# 実際の merge gate は引き続き `main` のブランチ保護 (required status checks)。
+#
+# Prerequisites (one-time, in repo Settings):
 #   - General → "Allow auto-merge" is ON
-#   - Branches → Branch protection for `main` requires the rust (fmt/clippy/test)
-#     checks. Without that, auto-merge would merge instantly with no gating,
-#     which is not the intent.
+#   - Branches → main protection requires the `ci / ...` checks from ci.yml.
 #
-# Trigger is `pull_request`, not `pull_request_target`: GitHub restricts
-# `pull_request_target` on public repositories by default (startup_failure
-# since 2026-12-03, Refs #124). Dependabot PRs still get the write token from
-# the `permissions` block below (same shape as GitHub's documented Dependabot
-# auto-merge example); PRs from forks only get a read token and are skipped.
+# Trigger は `pull_request` (`pull_request_target` ではない): public repo では
+# `pull_request_target` が既定で制限され startup_failure になる (Refs #124)。
+# fork からの PR は secrets が渡らないので対象外にする。
 
 on:
   pull_request:
@@ -26,14 +29,9 @@ permissions:
   contents: write
 
 jobs:
-  enable-auto-merge:
+  auto-merge:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    steps:
-      - name: Enable auto-merge (squash)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PR_URL"
+    uses: ippoan/ci-workflows/.github/workflows/auto-merge.yml@main
+    secrets: inherit
