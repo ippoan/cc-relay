@@ -141,6 +141,22 @@ mod tests {
     use std::ffi::OsString;
     use std::io::Write;
 
+    /// Process-wide lock for tests that read or write environment
+    /// variables. `cargo test` runs tests on parallel threads that share
+    /// one process environment, so two tests touching the same key (e.g.
+    /// `CC_RELAY_CONFIG` in the two `default_path_*` tests) race: one
+    /// test's `set_var` / `remove_var` lands between the other's write
+    /// and read, and its assert fails intermittently. Every env-touching
+    /// test takes this guard first. A poisoned lock (another env test
+    /// panicked) is recovered so one failure doesn't cascade.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn write_tmp(contents: &str) -> tempfile::NamedTempFile {
         let mut f = tempfile::NamedTempFile::new().unwrap();
         f.write_all(contents.as_bytes()).unwrap();
@@ -160,6 +176,7 @@ mod tests {
 
     #[test]
     fn restore_env_some_sets_back() {
+        let _env = env_lock();
         let key = "CC_RELAY_RESTORE_HELPER_SOME";
         std::env::remove_var(key);
         restore_env(key, Some(OsString::from("prior-value")));
@@ -169,6 +186,7 @@ mod tests {
 
     #[test]
     fn restore_env_none_removes() {
+        let _env = env_lock();
         let key = "CC_RELAY_RESTORE_HELPER_NONE";
         std::env::set_var(key, "leftover");
         restore_env(key, None);
@@ -238,6 +256,7 @@ level = "debug"
 
     #[test]
     fn apply_env_does_not_overwrite_existing_env() {
+        let _env = env_lock();
         // Use a unique env var name so this test can run in parallel
         // with others that touch CC_RELAY_*.
         let key = "CC_RELAY_BROKER_REPO";
@@ -258,6 +277,7 @@ level = "debug"
 
     #[test]
     fn apply_env_fills_in_when_unset() {
+        let _env = env_lock();
         // Use an obscure key suffix to avoid colliding with parallel tests.
         let key = "CC_RELAY_BROKER_REPO_TEST_FILL";
         std::env::remove_var(key);
@@ -273,6 +293,7 @@ level = "debug"
 
     #[test]
     fn default_path_honors_cc_relay_config_env() {
+        let _env = env_lock();
         let key = "CC_RELAY_CONFIG";
         let prior = std::env::var_os(key);
         std::env::set_var(key, "/tmp/explicit-config.toml");
@@ -283,6 +304,7 @@ level = "debug"
 
     #[test]
     fn default_path_falls_back_to_home() {
+        let _env = env_lock();
         // We can't reliably swap HOME in parallel tests, so just assert
         // that with CC_RELAY_CONFIG unset we get *some* path that ends
         // in `.config/cc-relay/config.toml` (HOME is set in the
